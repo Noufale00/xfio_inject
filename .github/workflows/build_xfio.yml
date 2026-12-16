@@ -20,22 +20,20 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build AAR (native + java)
+      - name: Build AAR
         run: gradle :app:assembleDebug --stacktrace
 
       - name: Extract lib + smali
         run: |
           mkdir -p out
           AAR=$(ls app/build/outputs/aar/*.aar | head -1)
-          echo "AAR=$AAR"
           cd out
           unzip -o "../$AAR" classes.jar
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$BT/d8" --min-api 24 classes.jar --output .
+          "$BT/d8" --min-api 24 --lib "$ANDROID_HOME/platforms/android-34/android.jar" classes.jar --output .
           curl -sL -o baksmali.jar https://github.com/baksmali/smali/releases/download/v2.5.2/baksmali-2.5.2.jar
           java -jar baksmali.jar d classes.dex -o smali_xfio
           SO=$(find ../app/build/intermediates -name libxfio.so | head -1)
-          echo "SO=$SO"
           cp "$SO" libxfio.so
           ls -la
           find smali_xfio -type f | head -10
@@ -46,8 +44,3 @@ jobs:
           path: |
             out/libxfio.so
             out/smali_xfio/**
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: xfio-smali
-          path: out/smali_xfio/**

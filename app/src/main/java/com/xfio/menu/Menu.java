@@ -17,7 +17,6 @@ import android.widget.TextView;
 public final class Menu {
     private static boolean started = false;
     private static SurfaceView sv;
-    private static View bubble;
     private static FrameLayout root;
     private static Activity act;
 
@@ -46,17 +45,18 @@ public final class Menu {
             g.setShape(GradientDrawable.OVAL);
             g.setColor(Color.parseColor("#E11D2E"));
             b.setBackground(g);
+
             TextView tv = new TextView(a);
             tv.setText("XF");
             tv.setTextColor(Color.WHITE);
-            tv.setTextSize(16);
+            tv.setTextSize(15);
             tv.setGravity(Gravity.CENTER);
-            b.addView(tv, new FrameLayout.LayoutParams(dp(56), dp(56)));
+            b.addView(tv, new FrameLayout.LayoutParams(dp(52), dp(52)));
 
-            FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(dp(56), dp(56));
+            FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(dp(52), dp(52));
             blp.gravity = Gravity.TOP | Gravity.START;
-            blp.leftMargin = dp(12);
-            blp.topMargin = dp(180);
+            blp.leftMargin = dp(10);
+            blp.topMargin = dp(170);
             r.addView(b, blp);
 
             b.setOnTouchListener(new View.OnTouchListener() {
@@ -66,12 +66,15 @@ public final class Menu {
                         case MotionEvent.ACTION_DOWN:
                             dx = e.getRawX() - b.getLeft();
                             dy = e.getRawY() - b.getTop();
-                            sx = (int) e.getRawX(); sy = (int) e.getRawY(); moved = false;
+                            sx = (int) e.getRawX();
+                            sy = (int) e.getRawY();
+                            moved = false;
                             return true;
                         case MotionEvent.ACTION_MOVE:
                             b.setLeft((int) (e.getRawX() - dx));
                             b.setTop((int) (e.getRawY() - dy));
-                            if (Math.abs(e.getRawX() - sx) > dp(8) || Math.abs(e.getRawY() - sy) > dp(8)) moved = true;
+                            if (Math.abs(e.getRawX() - sx) > dp(8)
+                                    || Math.abs(e.getRawY() - sy) > dp(8)) moved = true;
                             return true;
                         case MotionEvent.ACTION_UP:
                             if (!moved) openMenu(a);
@@ -84,7 +87,6 @@ public final class Menu {
             a.addContentView(r, new ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             root = r;
-            bubble = b;
         } catch (Throwable t) {
         }
     }
@@ -107,10 +109,10 @@ public final class Menu {
                 }
             });
 
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(340), dp(480));
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(420), dp(640));
             lp.gravity = Gravity.TOP | Gravity.START;
-            lp.leftMargin = dp(12);
-            lp.topMargin = dp(120);
+            lp.leftMargin = dp(8);
+            lp.topMargin = dp(90);
             root.addView(s, lp);
             sv = s;
 
@@ -119,19 +121,22 @@ public final class Menu {
             try {
                 title = a.getPackageManager().getApplicationLabel(
                         a.getPackageManager().getApplicationInfo(pkg, 0)).toString();
+                title += " " + a.getPackageManager()
+                        .getPackageInfo(pkg, 0).versionName;
             } catch (Throwable t) {}
 
             String offsets = "";
             try {
                 java.io.InputStream is = a.getAssets().open("xfio_offsets.txt");
                 java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
-                byte[] buf = new byte[4096]; int n;
+                byte[] buf = new byte[4096];
+                int n;
                 while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
                 is.close();
                 offsets = bo.toString("UTF-8");
             } catch (Throwable t) {}
 
-            nativeSetFeatures("Unlock Purchases,Unlimited Coins,God Mode,Speed Hack",
+            nativeSetFeatures("Unlock Purchases,Unlimited Coins,Unlimited Lives,God Mode,Speed Hack",
                     title, pkg, offsets);
 
             Handler h = new Handler(Looper.getMainLooper());
@@ -147,7 +152,11 @@ public final class Menu {
 
     private static void closeMenu() {
         try {
-            if (sv != null && root != null) { root.removeView(sv); sv = null; nativeDestroy(); }
+            if (sv != null && root != null) {
+                root.removeView(sv);
+                sv = null;
+                nativeDestroy();
+            }
         } catch (Throwable t) {
         }
     }

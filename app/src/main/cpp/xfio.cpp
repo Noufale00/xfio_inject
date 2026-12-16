@@ -13,7 +13,6 @@
 #include <cstdlib>
 #include <string>
 #include <vector>
-#include <map>
 #include <sstream>
 #include <imgui.h>
 #include <imgui_impl_opengl3.h>
@@ -24,8 +23,11 @@ struct Feat {
     std::string name, type, symbol;
     bool on = false, hasOrig = false;
     uintptr_t addr = 0;
-    float fval = 0; int32_t ival = 0; uint32_t orig = 0;
+    float fval = 0;
+    int32_t ival = 0;
+    uint32_t orig = 0;
 };
+
 static std::vector<Feat> g_feats;
 static std::vector<Feat*> g_freeze;
 static std::string g_title = "Game", g_pkg, g_offs;
@@ -38,6 +40,7 @@ static EGLDisplay g_dpy = EGL_NO_DISPLAY;
 static EGLSurface g_surf = EGL_NO_SURFACE;
 static EGLContext g_ctx = EGL_NO_CONTEXT;
 static int g_w = 0, g_h = 0;
+static bool g_showSettings = false;
 
 static bool mem_w(uintptr_t a, const void* d, size_t n) {
     if (!a || !d || !n) return false;
@@ -51,7 +54,10 @@ static bool mem_w(uintptr_t a, const void* d, size_t n) {
     return true;
 }
 
-static void* il_open() { static void* h = dlopen("libil2cpp.so", RTLD_NOW); return h; }
+static void* il_open() {
+    static void* h = dlopen("libil2cpp.so", RTLD_NOW);
+    return h;
+}
 
 static void patch_ret(uintptr_t p) {
     if (!p) return;
@@ -69,14 +75,15 @@ static uintptr_t resolve_il2cpp(const std::string& spec) {
     auto cmeth = (void*(*)(void*, void**))dlsym(h, "il2cpp_class_get_methods");
     auto mname = (const char*(*)(void*))dlsym(h, "il2cpp_method_get_name");
     if (!dget || !dasm || !aimg || !cfrom || !cmeth || !mname) return 0;
-
     auto pos = spec.find("::");
     if (pos == std::string::npos) return 0;
     std::string cls = spec.substr(0, pos), mth = spec.substr(pos + 2);
     std::string ns, name = cls;
     auto dot = cls.rfind('.');
-    if (dot != std::string::npos) { ns = cls.substr(0, dot); name = cls.substr(dot + 1); }
-
+    if (dot != std::string::npos) {
+        ns = cls.substr(0, dot);
+        name = cls.substr(dot + 1);
+    }
     void* dom = dget();
     void* asm_ = dasm(dom, "Assembly-CSharp.dll");
     if (!asm_) return 0;
@@ -106,9 +113,12 @@ static void unlock_all() {
     auto cmeth = (void*(*)(void*, void**))dlsym(h, "il2cpp_class_get_methods");
     auto mname = (const char*(*)(void*))dlsym(h, "il2cpp_method_get_name");
     if (!dget || !dasm || !aimg || !icnt || !icls || !cmeth || !mname) return;
-    const char* names[] = {"isPremium","get_IsPremium","isVip","get_IsVip","isPro","get_IsPro",
-        "isActivated","get_IsActivated","hasPurchased","isPurchased","isSubscribed",
-        "get_IsSubscribed","checkPremium","checkVip","getMember","isMember"};
+    const char* names[] = {
+        "isPremium","get_IsPremium","isVip","get_IsVip","isPro","get_IsPro",
+        "isActivated","get_IsActivated","hasPurchased","isPurchased",
+        "isSubscribed","get_IsSubscribed","checkPremium","checkVip",
+        "getMember","isMember"
+    };
     void* dom = dget();
     size_t n = 0;
     void** asms = (void**)dasm(dom, &n);
@@ -137,12 +147,13 @@ static void unlock_all() {
 }
 
 static void parse_offsets(const std::string& content) {
-    std::stringstream ss(content);
+    std::stringstream ss{content};
     std::string line;
     while (std::getline(ss, line)) {
         if (line.empty() || line[0] == '#') continue;
         char pkg[128], feat[128], type[32], sym[256], val[64];
-        int n = sscanf(line.c_str(), "%127[^,],%127[^,],%31[^,],%255[^,],%63s", pkg, feat, type, sym, val);
+        int n = sscanf(line.c_str(), "%127[^,],%127[^,],%31[^,],%255[^,],%63s",
+                       pkg, feat, type, sym, val);
         if (n < 4) continue;
         if (std::string(pkg) != g_pkg) continue;
         for (auto& f : g_feats) {
@@ -154,7 +165,7 @@ static void parse_offsets(const std::string& content) {
                 if (f.type == "freeze_f") f.fval = strtof(val, nullptr);
                 else if (f.type == "freeze_i") f.ival = (int32_t)strtol(val, nullptr, 10);
             }
-            LOGI("offset %s %s type=%s addr=%p", pkg, feat, type, (void*)f.addr);
+            LOGI("offset %s %s type=%s", pkg, feat, type);
         }
     }
 }
@@ -168,7 +179,10 @@ static void apply_feat(Feat& f, bool on) {
         if (on) {
             if (!f.hasOrig) { memcpy(&f.orig, (void*)f.addr, 4); f.hasOrig = true; }
             patch_ret(f.addr);
-        } else if (f.hasOrig) { mem_w(f.addr, &f.orig, 4); f.hasOrig = false; }
+        } else if (f.hasOrig) {
+            mem_w(f.addr, &f.orig, 4);
+            f.hasOrig = false;
+        }
     } else if (f.type == "il2cpp") {
         uintptr_t a = f.addr ? f.addr : resolve_il2cpp(f.symbol);
         if (!a) { LOGI("il2cpp fail: %s", f.symbol.c_str()); return; }
@@ -220,29 +234,56 @@ static bool feat_row(const char* label, bool on) {
 static void draw_menu() {
     ImGui::SetNextWindowPos(ImVec2(8, 8), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(620, 0), ImGuiCond_FirstUseEver);
-    ImGui::Begin("XFIO MOD", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse);
-    ImGui::TextColored(ImVec4(0.45f, 0.93f, 0.27f, 1.0f), "%s | XFIO MOD", g_title.c_str());
+    ImGui::Begin("XFIO MOD", nullptr,
+        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse);
+
+    ImGui::Text("%s", g_title.c_str());
+    ImGui::TextColored(ImVec4(0.45f, 0.93f, 0.27f, 1.0f), "XFIO MOD | github.com/Noufale00");
     ImGui::Separator();
-    ImGui::TextDisabled("Features");
-    pthread_mutex_lock(&g_mx);
-    if (g_feats.empty()) ImGui::TextDisabled("No game features");
-    else for (auto& f : g_feats) {
-        bool v = f.on;
-        if (feat_row(f.name.c_str(), v)) apply_feat(f, !v);
+
+    if (!g_showSettings) {
+        ImGui::TextColored(ImVec4(1.0f, 0.63f, 0.13f, 1.0f), "Features");
+        pthread_mutex_lock(&g_mx);
+        if (g_feats.empty()) ImGui::TextDisabled("No features");
+        else for (auto& f : g_feats) {
+            bool v = f.on;
+            if (feat_row(f.name.c_str(), v)) apply_feat(f, !v);
+        }
+        pthread_mutex_unlock(&g_mx);
+        if (ImGui::Button("Settings", ImVec2(-1, 0))) g_showSettings = true;
+    } else {
+        ImGui::TextColored(ImVec4(1.0f, 0.63f, 0.13f, 1.0f), "Settings");
+        static bool s1 = true, s2 = true;
+        ImGui::Checkbox("Save feature preferences", &s1);
+        ImGui::Checkbox("Auto size vertically", &s2);
+        if (ImGui::Button("Close settings", ImVec2(-1, 0))) g_showSettings = false;
     }
-    pthread_mutex_unlock(&g_mx);
+
     ImGui::Separator();
-    if (ImGui::Button("MINIMIZE", ImVec2(-1, 0))) g_close = true;
+    float half = (ImGui::GetContentRegionAvail().x - 8.0f) * 0.5f;
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.35f, 0.06f, 0.10f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.55f, 0.10f, 0.15f, 1.0f));
+    ImGui::Button("HIDE / KILL (Hold)", ImVec2(half, 0));
+    if (ImGui::IsItemActive()) {
+        static float hold = 0;
+        hold += ImGui::GetIO().DeltaTime;
+        if (hold > 1.4f) { g_close = true; hold = 0; }
+    }
+    ImGui::PopStyleColor(2);
+    ImGui::SameLine();
+    if (ImGui::Button("MINIMIZE", ImVec2(half, 0))) g_close = true;
     ImGui::End();
 }
 
 static void* render_thread(void*) {
     g_dpy = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     if (g_dpy == EGL_NO_DISPLAY) return nullptr;
-    EGLint ma, mi; eglInitialize(g_dpy, &ma, &mi);
-    const EGLint ca[] = { EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
-        EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8,
-        EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_DEPTH_SIZE, 16, EGL_NONE };
+    EGLint ma, mi;
+    eglInitialize(g_dpy, &ma, &mi);
+    const EGLint ca[] = {
+        EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+        EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8,
+        EGL_ALPHA_SIZE, 8, EGL_DEPTH_SIZE, 16, EGL_NONE };
     EGLConfig cfg; EGLint n = 0;
     eglChooseConfig(g_dpy, ca, &cfg, 1, &n);
     if (!n) return nullptr;
@@ -255,7 +296,8 @@ static void* render_thread(void*) {
     eglQuerySurface(g_dpy, g_surf, EGL_HEIGHT, &h);
     g_w = w; g_h = h;
 
-    IMGUI_CHECKVERSION(); ImGui::CreateContext();
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.DisplaySize = ImVec2((float)w, (float)h);
     io.IniFilename = nullptr;
@@ -312,7 +354,8 @@ Java_com_xfio_menu_Menu_nativeShouldClose(JNIEnv*, jclass) {
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_xfio_menu_Menu_nativeSetFeatures(JNIEnv* e, jclass, jstring csv, jstring title, jstring pkg, jstring offsets) {
+Java_com_xfio_menu_Menu_nativeSetFeatures(JNIEnv* e, jclass, jstring csv,
+        jstring title, jstring pkg, jstring offsets) {
     const char* cs = csv ? e->GetStringUTFChars(csv, nullptr) : "";
     const char* ts = title ? e->GetStringUTFChars(title, nullptr) : "";
     const char* ps = pkg ? e->GetStringUTFChars(pkg, nullptr) : "";
@@ -322,7 +365,8 @@ Java_com_xfio_menu_Menu_nativeSetFeatures(JNIEnv* e, jclass, jstring csv, jstrin
     g_feats.clear();
     std::stringstream ss{std::string(cs)};
     std::string it;
-    while (std::getline(ss, it, ',')) if (!it.empty()) g_feats.push_back({it, "ret", "", false, false, 0, 0, 0, 0});
+    while (std::getline(ss, it, ','))
+        if (!it.empty()) g_feats.push_back({it, "ret", "", false, false, 0, 0, 0, 0});
     pthread_mutex_unlock(&g_mx);
     parse_offsets(g_offs);
     if (cs) e->ReleaseStringUTFChars(csv, cs);
