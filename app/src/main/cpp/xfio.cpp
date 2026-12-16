@@ -320,7 +320,7 @@ Java_com_xfio_menu_Menu_nativeSetFeatures(JNIEnv* e, jclass, jstring csv, jstrin
     pthread_mutex_lock(&g_mx);
     g_title = ts; g_pkg = ps; g_offs = os;
     g_feats.clear();
-    std::stringstream ss(std::string(cs));
+    std::stringstream ss{std::string(cs)};
     std::string it;
     while (std::getline(ss, it, ',')) if (!it.empty()) g_feats.push_back({it, "ret", "", false, false, 0, 0, 0, 0});
     pthread_mutex_unlock(&g_mx);
